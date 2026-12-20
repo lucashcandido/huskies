@@ -1,13 +1,17 @@
-import { db, upsert, remove, uid, get } from '../store.js?v=202612201723';
-import { fullName, athleteSpeedYps } from '../metrics.js?v=202612201723';
-import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202612201723';
-import { W, CX, HASH_L, HASH_R, FORMATIONS, formationPlayers, ROUTES, routePoints, isEligible, clamp, OFFENSE_PERSONNEL, DEFENSE_PERSONNEL, OFFENSE_CONCEPTS, applyConcept, RUN_PATHS, runPoints, BLOCK_TYPES, autoBlocks, applyRunScheme, isPull, refreshBlock, blockPoints, isLineBlocker, PERS_KEYS, persLabel, personnelOf, familyOf, relRoutes, offenseIn, offenseInFormation } from '../football.js?v=202612201723';
-import { CONCEPTS, ZONES, buildDefense, assignmentLabel } from '../defense.js?v=202612201723';
-import { simulate, sepClass, sepColor, defaultSpeed, DT } from '../sim.js?v=202612201723';
-import { scoped, currentTeamId } from '../team.js?v=202612201723';
-import { depthOrder } from './rosters.js?v=202612201723';
+import { db, upsert, remove, uid, get } from '../store.js?v=202612201728';
+import { fullName, athleteSpeedYps } from '../metrics.js?v=202612201728';
+import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202612201728';
+import { W, CX, HASH_L, HASH_R, FORMATIONS, formationPlayers, ROUTES, routePoints, isEligible, clamp, OFFENSE_PERSONNEL, DEFENSE_PERSONNEL, OFFENSE_CONCEPTS, applyConcept, RUN_PATHS, runPoints, BLOCK_TYPES, autoBlocks, applyRunScheme, isPull, refreshBlock, blockPoints, isLineBlocker, PERS_KEYS, persLabel, personnelOf, familyOf, relRoutes, offenseIn, offenseInFormation } from '../football.js?v=202612201728';
+import { CONCEPTS, ZONES, buildDefense, assignmentLabel } from '../defense.js?v=202612201728';
+import { simulate, sepClass, sepColor, defaultSpeed, DT } from '../sim.js?v=202612201728';
+import { scoped, currentTeamId } from '../team.js?v=202612201728';
+import { depthOrder } from './rosters.js?v=202612201728';
 
-const ROLE_COLOR = { X: '#ffd23f', Z: '#ff8c42', H: '#7bdff2', Y: '#c084fc', U: '#f472b6', F: '#34d399', RB: '#a3e635', FB: '#cbd5e1' };
+// Madden-Button-Farben: X blau, Y gelb, Z (B) rot, H (A) grün, RB weiß
+const ROLE_COLOR = { X: '#3b82f6', Z: '#ef4444', H: '#22c55e', Y: '#facc15', U: '#f472b6', F: '#fb923c', RB: '#f1f5f9', FB: '#cbd5e1' };
+const RUN_COL = '#ff2d2d', BLOCK_COL = '#facc15', PULL_COL = '#fb923c', LINE_BG = 'rgba(5,10,8,.7)';
+/** Ballträger in einem Run-Spielzug: hat einen Laufweg aus RUN_PATHS */
+export const isCarrier = p => !!p.routeName && Object.keys(RUN_PATHS).some(r => p.routeName.startsWith(r + ' ') || p.routeName === r);
 const colorOf = p => ROLE_COLOR[p.role] || '#ffd23f';
 // Sichtbarer Ausschnitt: 10 yd Backfield bis 28 yd downfield (größeres Feld zum Zeichnen)
 export const VIEW = { x: -1, y: -28, w: W + 2, h: 38 };
@@ -73,7 +77,7 @@ export function render(root, params) {
       `<button data-t="${t}" class="${listView.type === t ? 'on' : ''}">${l} <span class="muted">(${typeCount(t)})</span></button>`).join('')}</div>` : ''}
     </div>
     ${plays.length ? `<div class="cards">${plays.map(p => `<div class="card click" data-id="${p.id}" style="padding:0;overflow:hidden">
-      <svg viewBox="${VIEW.x} -26 ${VIEW.w} 34" style="width:100%;display:block;background:#13532a">${off ? (v => fieldSVG() + blocksSVG(v.offense) + routesSVG(v.offense) + playersSVG(v, {}))(viewOf(p, null, false))
+      <svg viewBox="${off && typeOf(p) === 'run' ? `${f2(CX - 22.5)} -13.5 45 27.8` : `${VIEW.x} -26 ${VIEW.w} 34`}" style="width:100%;display:block;background:#13532a">${off ? (v => fieldSVG() + blocksSVG(v.offense) + routesSVG(v.offense) + playersSVG(v, {}))(viewOf(p, null, false))
         : fieldSVG() + routesSVG(p.offense, { faint: true }) + maddenSVG(p) + playersSVG(p, { madden: true })}</svg>
       <div style="padding:10px 12px"><h3>${esc(p.name)}</h3>
       <div class="small muted">${off
@@ -171,17 +175,21 @@ export function fieldSVG() {
   }
   s += `<rect x="0" y="${VIEW.y - 2}" width="${f2(W)}" height="${VIEW.h + 4}" fill="none" stroke="rgba(255,255,255,.8)" stroke-width=".25"/>`;
   s += `<line x1="0" x2="${f2(W)}" y1="0" y2="0" stroke="#5aa0e6" stroke-width=".22"/>`;
+  s += `<defs><marker id="arr-run" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0 0L10 5L0 10z" fill="${RUN_COL}"/></marker></defs>`;
   s += `<defs><marker id="arr-blitz" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ef4444"/></marker></defs>`;
   s += `<defs>${Object.entries(ROLE_COLOR).map(([r, c]) => `<marker id="arr-${r}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')}</defs>`;
   return s;
 }
 
 export function routesSVG(offense, { selId, faint } = {}) {
+  // Madden-Stil: kräftige Linie mit dunkler Kontur; Laufweg des Ballträgers dick und rot
   return offense.filter(p => p.route?.length).map(p => {
     const pts = [{ x: p.x, y: p.y }, ...p.route].map(q => `${f2(q.x)},${f2(-q.y)}`).join(' ');
-    const c = colorOf(p);
-    return `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="${p.id === selId ? 0.42 : 0.3}" stroke-linejoin="round" stroke-linecap="round"
-      marker-end="url(#arr-${ROLE_COLOR[p.role] ? p.role : 'X'})" opacity="${faint ? 0.35 : 1}"/>`;
+    const run = isCarrier(p), c = run ? RUN_COL : colorOf(p);
+    const w = (run ? 0.55 : 0.34) + (p.id === selId ? 0.12 : 0);
+    const mk = run ? 'arr-run' : `arr-${ROLE_COLOR[p.role] ? p.role : 'X'}`;
+    return `<g opacity="${faint ? 0.35 : 1}">${faint ? '' : `<polyline points="${pts}" fill="none" stroke="${LINE_BG}" stroke-width="${f2(w + 0.26)}" stroke-linejoin="round" stroke-linecap="round"/>`}
+      <polyline points="${pts}" fill="none" stroke="${c}" stroke-width="${f2(w)}" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#${mk})"/></g>`;
   }).join('');
 }
 
@@ -194,11 +202,14 @@ export function blocksSVG(offense, { faint, selId } = {}) {
     const pts = [{ x: p.x, y: p.y }, ...b.pts];
     const a = pts[pts.length - 2], z = pts[pts.length - 1];
     let dx = z.x - a.x, dy = z.y - a.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-    const bar = 0.75, nx = -dy * bar, ny = dx * bar;
+    const bl = 0.75, nx = -dy * bl, ny = dx * bl;
     const pull = isPull(b);
-    const col = pull ? '#fde68a' : '#e5e7eb', w = p.id === selId ? 0.34 : 0.24;
-    out += `<g opacity="${faint ? 0.35 : 0.95}"><polyline points="${pts.map(q => `${f2(q.x)},${f2(-q.y)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>
-      <line x1="${f2(z.x + nx)}" y1="${f2(-(z.y + ny))}" x2="${f2(z.x - nx)}" y2="${f2(-(z.y - ny))}" stroke="${col}" stroke-width="${w + 0.06}" stroke-linecap="round"/></g>`;
+    // Madden-Stil: Blocks gelb mit Querbalken, Pulls orange gestrichelt
+    const col = pull ? PULL_COL : BLOCK_COL, w = p.id === selId ? 0.4 : 0.3, dash = pull ? ' stroke-dasharray=".7 .45"' : '';
+    const line = pts.map(q => `${f2(q.x)},${f2(-q.y)}`).join(' ');
+    const bar = (c, ww) => `<line x1="${f2(z.x + nx)}" y1="${f2(-(z.y + ny))}" x2="${f2(z.x - nx)}" y2="${f2(-(z.y - ny))}" stroke="${c}" stroke-width="${f2(ww)}" stroke-linecap="round"/>`;
+    out += `<g opacity="${faint ? 0.35 : 1}">${faint ? '' : `<polyline points="${line}" fill="none" stroke="${LINE_BG}" stroke-width="${f2(w + 0.24)}" stroke-linejoin="round" stroke-linecap="round"/>${bar(LINE_BG, w + 0.3)}`}
+      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="${f2(w)}" stroke-linejoin="round" stroke-linecap="round"${dash}/>${bar(col, w + 0.08)}</g>`;
   }
   return out;
 }
@@ -208,13 +219,10 @@ export function playersSVG(play, { pos, sel, names, sepNow, invert, madden } = {
   const at = (side, p) => (pos && pos[side][p.id]) || p;
   for (const d of play.defense || []) {
     const q = at('d', d), isSel = sel && sel.side === 'd' && sel.id === d.id;
-    s += `<g data-pid="d:${d.id}" transform="translate(${f2(q.x)},${f2(-q.y)})" style="cursor:pointer">
+    s += `<g data-pid="d:${d.id}" transform="translate(${f2(q.x)},${f2(-q.y)})" style="cursor:pointer"${madden ? '' : ' opacity=".6"'}>
       ${isSel ? `<circle r="${R + 0.45}" fill="none" stroke="#5aa0e6" stroke-width=".22"/>` : ''}
-      ${madden
-        ? `<circle r="${R + 0.08}" fill="#0b1220" stroke="#ffffff" stroke-width=".16"/>
-           <text y=".26" font-size=".74" text-anchor="middle" font-weight="900" fill="#ffffff">${esc(d.label)}</text>`
-        : `<circle r="${R}" fill="#3a1515" stroke="#ff6b5b" stroke-width=".15"/>
-           <text y=".26" font-size=".74" text-anchor="middle" font-weight="800" fill="#ffb3a7">${esc(d.label)}</text>`}
+      <circle r="${R + 0.08}" fill="#0b1220" stroke="#ffffff" stroke-width=".16"/>
+      <text y=".26" font-size=".74" text-anchor="middle" font-weight="900" fill="#ffffff">${esc(d.label)}</text>
       ${names?.d?.[d.role] ? `<text y="-1.45" font-size=".72" text-anchor="middle" fill="#ffd9d3" stroke="#0c3219" stroke-width=".25" paint-order="stroke">${esc(names.d[d.role])}</text>` : ''}
     </g>`;
   }
@@ -224,8 +232,12 @@ export function playersSVG(play, { pos, sel, names, sepNow, invert, madden } = {
     const elig = isEligible(p);
     s += `<g data-pid="o:${p.id}" transform="translate(${f2(q.x)},${f2(-q.y)})" style="cursor:pointer"${madden ? ' opacity=".55"' : ''}>
       ${ring}${isSel ? `<circle r="${R + 0.45}" fill="none" stroke="#5aa0e6" stroke-width=".22"/>` : ''}
-      <circle r="${R}" fill="${p.pos === 'OL' ? '#c7ccd4' : '#f2f4f7'}" stroke="${elig ? colorOf(p) : '#0b0c0e'}" stroke-width="${elig ? 0.22 : 0.1}"/>
-      <text y=".24" font-size="${p.role.length > 1 ? 0.55 : 0.72}" text-anchor="middle" font-weight="800" fill="#0b0c0e">${esc(p.role)}</text>
+      ${isCarrier(p) && !madden ? `<circle r="${R + 0.32}" fill="none" stroke="${RUN_COL}" stroke-width=".22"/>` : ''}
+      ${elig
+        ? `<circle r="${R + 0.05}" fill="${colorOf(p)}" stroke="#ffffff" stroke-width=".16"/>
+           <text y=".26" font-size="${p.role.length > 1 ? 0.58 : 0.76}" text-anchor="middle" font-weight="900" fill="${['X', 'Z'].includes(p.role) ? '#ffffff' : '#0b0c0e'}">${esc(p.role)}</text>`
+        : `<circle r="${R}" fill="${p.pos === 'OL' ? '#d1d5db' : '#ffffff'}" stroke="#0b0c0e" stroke-width=".1"/>
+           <text y=".22" font-size="${p.role.length > 1 ? 0.5 : 0.7}" text-anchor="middle" font-weight="800" fill="#0b0c0e">${esc(p.role)}</text>`}
       ${names?.o?.[p.role] && p.pos !== 'OL' ? `<text y="2.1" font-size=".72" text-anchor="middle" fill="#fff" stroke="#0c3219" stroke-width=".25" paint-order="stroke">${esc(names.o[p.role])}</text>` : ''}
     </g>`;
   }
@@ -276,6 +288,13 @@ export function maddenSVG(play, { sel } = {}) {
 export function defFrontLabel(p) {
   const dl = p.defense.filter(d => d.pos === 'DL').length, lb = p.defense.filter(d => d.pos === 'LB').length, db = p.defense.filter(d => d.pos === 'CB' || d.pos === 'S').length;
   return db >= 6 ? `Dime ${dl}-${lb}-${db}` : db === 5 ? `Nickel ${dl}-${lb}-${db}` : `${dl}-${lb} Base`;
+}
+
+export function offenseLegendHTML(play) {
+  const items = play.playType === 'run'
+    ? [[RUN_COL, 'Ballträger'], [BLOCK_COL, 'Block'], [PULL_COL, 'Pull']]
+    : [['X', 'X'], ['Z', 'Z'], ['H', 'H'], ['Y', 'Y'], ['RB', 'RB']].map(([r, l]) => [ROLE_COLOR[r], l]);
+  return `<div class="madden-legend">${items.map(([c, l]) => `<span><i style="background:${c}"></i>${esc(l)}</span>`).join('')}</div>`;
 }
 
 export function maddenLegendHTML() {
@@ -393,7 +412,7 @@ function renderEditor(root, id) {
           </div>
           <label class="${isDef ? 'hidden' : ''}" style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--txt)"><input type="checkbox" id="zonesChk" style="width:auto"> Zonen anzeigen</label>
         </div>
-        ${isDef ? maddenLegendHTML() : ''}
+        <div id="legendBox">${isDef ? maddenLegendHTML() : offenseLegendHTML(play)}</div>
         <p class="legend" id="hint"></p>
         <div class="card" style="margin-top:10px">
           <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)">${isDef ? 'Wie offen werden die Receiver? (Yards zum nächsten Verteidiger – weniger ist besser)' : 'Separation (Yards zum nächsten Verteidiger)'}</h3>
@@ -795,6 +814,7 @@ ${isDef ? DEFCARD + SELCARD + OFFCARD : OFFCARD + SELCARD + DEFCARD}        <div
     play.playType = b.dataset.t;
     root.querySelectorAll('#typeSeg button').forEach(x => x.classList.toggle('on', x === b));
     if (play.playType === 'run') { setRunDefense(play); $('#conceptSel').value = 'cover3'; if (ed.sel?.side === 'd') ed.sel = null; }
+    if ($('#legendBox')) $('#legendBox').innerHTML = offenseLegendHTML(play);
     commit(); toast(b.dataset.t === 'run' ? 'Als Run-Spielzug markiert' : 'Als Pass-Spielzug markiert');
   });
     if ($('#opSel')) $('#opSel').onchange = e => { play.offensePersonnelId = e.target.value || null; commit(); };

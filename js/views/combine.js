@@ -1,7 +1,7 @@
-import { db, upsert, uid } from '../store.js?v=202612201723';
-import { METRICS, METRIC, POSITIONS, fullName, latestValue, bestValue, fmtMetric, parseNum, plausibility, today, fmtDate } from '../metrics.js?v=202612201723';
-import { esc, options, toast } from '../ui.js?v=202612201723';
-import { scoped } from '../team.js?v=202612201723';
+import { db, upsert, uid } from '../store.js?v=202612201728';
+import { METRICS, METRIC, POSITIONS, fullName, latestValue, bestValue, fmtMetric, parseNum, plausibility, today, fmtDate } from '../metrics.js?v=202612201728';
+import { esc, options, toast } from '../ui.js?v=202612201728';
+import { scoped } from '../team.js?v=202612201728';
 
 const view = { date: today(), pos: '', mode: 'station', metric: 'forty', q: '' };
 
