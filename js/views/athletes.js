@@ -1,8 +1,8 @@
-import { db, upsert, remove, uid } from '../store.js?v=202611211256';
+import { db, upsert, remove, uid } from '../store.js?v=202612201723';
 import { METRICS, METRIC, POSITIONS, fullName, ageOf, metricValue, latestValue, fmt, fmtMetric, parseNum,
-  plausibility, quartileClass, sortedMeasurements, today, fmtDate, bestValue } from '../metrics.js?v=202611211256';
-import { esc, modal, toast, confirmDialog, options, sparkline } from '../ui.js?v=202611211256';
-import { scoped, currentTeamId, teams } from '../team.js?v=202611211256';
+  plausibility, quartileClass, sortedMeasurements, today, fmtDate, bestValue } from '../metrics.js?v=202612201723';
+import { esc, modal, toast, confirmDialog, options, sparkline } from '../ui.js?v=202612201723';
+import { scoped, currentTeamId, teams } from '../team.js?v=202612201723';
 
 const view = { q: '', pos: '', mode: 'latest', sort: 'name', dir: 1 };
 

@@ -1,11 +1,11 @@
-import { db, upsert, remove, uid, get } from '../store.js?v=202611211256';
-import { fullName, athleteSpeedYps } from '../metrics.js?v=202611211256';
-import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202611211256';
-import { W, CX, HASH_L, HASH_R, FORMATIONS, formationPlayers, ROUTES, routePoints, isEligible, clamp, OFFENSE_PERSONNEL, DEFENSE_PERSONNEL, OFFENSE_CONCEPTS, applyConcept, RUN_PATHS, runPoints, BLOCK_TYPES, autoBlocks, applyRunScheme, isPull, refreshBlock, blockPoints, isLineBlocker, PERS_KEYS, persLabel, personnelOf, familyOf, relRoutes, offenseIn, offenseInFormation } from '../football.js?v=202611211256';
-import { CONCEPTS, ZONES, buildDefense, assignmentLabel } from '../defense.js?v=202611211256';
-import { simulate, sepClass, sepColor, defaultSpeed, DT } from '../sim.js?v=202611211256';
-import { scoped, currentTeamId } from '../team.js?v=202611211256';
-import { depthOrder } from './rosters.js?v=202611211256';
+import { db, upsert, remove, uid, get } from '../store.js?v=202612201723';
+import { fullName, athleteSpeedYps } from '../metrics.js?v=202612201723';
+import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202612201723';
+import { W, CX, HASH_L, HASH_R, FORMATIONS, formationPlayers, ROUTES, routePoints, isEligible, clamp, OFFENSE_PERSONNEL, DEFENSE_PERSONNEL, OFFENSE_CONCEPTS, applyConcept, RUN_PATHS, runPoints, BLOCK_TYPES, autoBlocks, applyRunScheme, isPull, refreshBlock, blockPoints, isLineBlocker, PERS_KEYS, persLabel, personnelOf, familyOf, relRoutes, offenseIn, offenseInFormation } from '../football.js?v=202612201723';
+import { CONCEPTS, ZONES, buildDefense, assignmentLabel } from '../defense.js?v=202612201723';
+import { simulate, sepClass, sepColor, defaultSpeed, DT } from '../sim.js?v=202612201723';
+import { scoped, currentTeamId } from '../team.js?v=202612201723';
+import { depthOrder } from './rosters.js?v=202612201723';
 
 const ROLE_COLOR = { X: '#ffd23f', Z: '#ff8c42', H: '#7bdff2', Y: '#c084fc', U: '#f472b6', F: '#34d399', RB: '#a3e635', FB: '#cbd5e1' };
 const colorOf = p => ROLE_COLOR[p.role] || '#ffd23f';
@@ -73,11 +73,12 @@ export function render(root, params) {
       `<button data-t="${t}" class="${listView.type === t ? 'on' : ''}">${l} <span class="muted">(${typeCount(t)})</span></button>`).join('')}</div>` : ''}
     </div>
     ${plays.length ? `<div class="cards">${plays.map(p => `<div class="card click" data-id="${p.id}" style="padding:0;overflow:hidden">
-      <svg viewBox="${VIEW.x} -26 ${VIEW.w} 34" style="width:100%;display:block;background:#13532a">${(v => fieldSVG() + blocksSVG(v.offense) + routesSVG(v.offense) + playersSVG(v, {}))(off ? viewOf(p, null, false) : p)}</svg>
+      <svg viewBox="${VIEW.x} -26 ${VIEW.w} 34" style="width:100%;display:block;background:#13532a">${off ? (v => fieldSVG() + blocksSVG(v.offense) + routesSVG(v.offense) + playersSVG(v, {}))(viewOf(p, null, false))
+        : fieldSVG() + routesSVG(p.offense, { faint: true }) + maddenSVG(p) + playersSVG(p, { madden: true })}</svg>
       <div style="padding:10px 12px"><h3>${esc(p.name)}</h3>
       <div class="small muted">${off
         ? `<span class="badge ${typeOf(p) === 'run' ? 'def' : 'off'}">${typeOf(p) === 'run' ? 'Run' : 'Pass'}</span> ${listView.pers === 'all' ? `<span class="badge">${persLabel(personnelOf(p.formation))}</span> ` : ''}${esc(FORMATIONS[p.formation]?.label || '')}`
-        : `${esc(CONCEPTS[p.concept]?.label || '')} · gegen ${esc(OFFENSE_CONCEPTS[p.opponentConcept]?.label || 'Offense')} (${esc(FORMATIONS[p.formation]?.label || '')})`}</div></div>
+        : `<span class="badge def">${esc(defFrontLabel(p))}</span> <b style="color:var(--txt)">${esc(CONCEPTS[p.concept]?.label || '')}</b> · gegen ${esc(OFFENSE_CONCEPTS[p.opponentConcept]?.label || 'Offense')}`}</div></div>
     </div>`).join('')}</div>` : `<div class="empty">Noch keine ${off ? `${listView.pers === 'all' ? 'Offense-Spielzüge' : `Spielzüge in ${persLabel(listView.pers)}`}` : 'Defense-Spielzüge'}. Leg den ersten an!</div>`}`;
   root.querySelectorAll('[data-id]').forEach(c => c.onclick = () => location.hash = `#/plays/${c.dataset.id}`);
   root.querySelectorAll('#sideTabs button').forEach(b => b.onclick = () => { listView.side = b.dataset.s; render(root, []); });
@@ -170,6 +171,7 @@ export function fieldSVG() {
   }
   s += `<rect x="0" y="${VIEW.y - 2}" width="${f2(W)}" height="${VIEW.h + 4}" fill="none" stroke="rgba(255,255,255,.8)" stroke-width=".25"/>`;
   s += `<line x1="0" x2="${f2(W)}" y1="0" y2="0" stroke="#5aa0e6" stroke-width=".22"/>`;
+  s += `<defs><marker id="arr-blitz" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ef4444"/></marker></defs>`;
   s += `<defs>${Object.entries(ROLE_COLOR).map(([r, c]) => `<marker id="arr-${r}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')}</defs>`;
   return s;
 }
@@ -201,15 +203,18 @@ export function blocksSVG(offense, { faint, selId } = {}) {
   return out;
 }
 
-export function playersSVG(play, { pos, sel, names, sepNow, invert } = {}) {
+export function playersSVG(play, { pos, sel, names, sepNow, invert, madden } = {}) {
   let s = '';
   const at = (side, p) => (pos && pos[side][p.id]) || p;
   for (const d of play.defense || []) {
     const q = at('d', d), isSel = sel && sel.side === 'd' && sel.id === d.id;
     s += `<g data-pid="d:${d.id}" transform="translate(${f2(q.x)},${f2(-q.y)})" style="cursor:pointer">
       ${isSel ? `<circle r="${R + 0.45}" fill="none" stroke="#5aa0e6" stroke-width=".22"/>` : ''}
-      <circle r="${R}" fill="#3a1515" stroke="#ff6b5b" stroke-width=".15"/>
-      <text y=".26" font-size=".74" text-anchor="middle" font-weight="800" fill="#ffb3a7">${esc(d.label)}</text>
+      ${madden
+        ? `<circle r="${R + 0.08}" fill="#0b1220" stroke="#ffffff" stroke-width=".16"/>
+           <text y=".26" font-size=".74" text-anchor="middle" font-weight="900" fill="#ffffff">${esc(d.label)}</text>`
+        : `<circle r="${R}" fill="#3a1515" stroke="#ff6b5b" stroke-width=".15"/>
+           <text y=".26" font-size=".74" text-anchor="middle" font-weight="800" fill="#ffb3a7">${esc(d.label)}</text>`}
       ${names?.d?.[d.role] ? `<text y="-1.45" font-size=".72" text-anchor="middle" fill="#ffd9d3" stroke="#0c3219" stroke-width=".25" paint-order="stroke">${esc(names.d[d.role])}</text>` : ''}
     </g>`;
   }
@@ -217,7 +222,7 @@ export function playersSVG(play, { pos, sel, names, sepNow, invert } = {}) {
     const q = at('o', p), isSel = sel && sel.side === 'o' && sel.id === p.id;
     const ring = sepNow && sepNow[p.id] !== undefined ? `<circle r="${R + 0.5}" fill="none" stroke="${sepColor(sepNow[p.id], invert)}" stroke-width=".26"/>` : '';
     const elig = isEligible(p);
-    s += `<g data-pid="o:${p.id}" transform="translate(${f2(q.x)},${f2(-q.y)})" style="cursor:pointer">
+    s += `<g data-pid="o:${p.id}" transform="translate(${f2(q.x)},${f2(-q.y)})" style="cursor:pointer"${madden ? ' opacity=".55"' : ''}>
       ${ring}${isSel ? `<circle r="${R + 0.45}" fill="none" stroke="#5aa0e6" stroke-width=".22"/>` : ''}
       <circle r="${R}" fill="${p.pos === 'OL' ? '#c7ccd4' : '#f2f4f7'}" stroke="${elig ? colorOf(p) : '#0b0c0e'}" stroke-width="${elig ? 0.22 : 0.1}"/>
       <text y=".24" font-size="${p.role.length > 1 ? 0.55 : 0.72}" text-anchor="middle" font-weight="800" fill="#0b0c0e">${esc(p.role)}</text>
@@ -225,6 +230,56 @@ export function playersSVG(play, { pos, sel, names, sepNow, invert } = {}) {
     </g>`;
   }
   return s;
+}
+
+// ---------- Defense-Play-Art im Madden-Stil ----------
+// Farbcode wie in Madden: Deep = dunkelblau, Hook = gelb, Curl / Curl-Flat = lila, Flat = hellblau, Blitz = rot, Mann = grau
+export const ZONE_STYLE = z => {
+  if (ZONES[z]?.deep) return { c: '#2563eb', name: 'Deep Zone' };
+  if (z.startsWith('hook')) return { c: '#facc15', name: 'Hook Zone' };
+  if (z.startsWith('flat')) return { c: '#38bdf8', name: 'Flat Zone' };
+  return { c: '#a855f7', name: 'Curl / Curl-Flat' };
+};
+export const MADDEN_LEGEND = [['#2563eb', 'Deep Zone'], ['#facc15', 'Hook Zone'], ['#a855f7', 'Curl / Curl-Flat'], ['#38bdf8', 'Flat Zone'], ['#ef4444', 'Blitz / Rush'], ['#d1d5db', 'Mann-Deckung']];
+
+export function maddenSVG(play, { sel } = {}) {
+  let bubbles = '', lines = '';
+  const qb = play.offense.find(p => p.pos === 'QB') || { x: CX, y: -5 };
+  for (const d of play.defense || []) {
+    const a = d.assign || {};
+    const isSel = sel && sel.side === 'd' && sel.id === d.id;
+    const w = isSel ? 0.42 : 0.3;
+    if (a.type === 'zone' && ZONES[a.zone]) {
+      const z = ZONES[a.zone], st = ZONE_STYLE(a.zone);
+      const [x0, x1] = z.r;
+      const rx = clamp((x1 - x0) * 0.28, 2.6, 7.5), ry = z.deep ? 2.6 : 1.7;
+      const [lx, ly] = z.L;
+      bubbles += `<ellipse cx="${f2(lx)}" cy="${f2(-ly)}" rx="${f2(rx)}" ry="${f2(ry)}" fill="${st.c}" fill-opacity="${isSel ? 0.75 : 0.55}" stroke="${st.c}" stroke-width=".18"/>`;
+      // Linie endet am Rand der Blase
+      const dx = lx - d.x, dy = ly - d.y, len = Math.hypot(dx, dy) || 1;
+      const t = Math.max(0, 1 - 1 / Math.sqrt((dx / len) ** 2 / (rx * rx) + (dy / len) ** 2 / (ry * ry)) / len);
+      lines += `<line x1="${f2(d.x)}" y1="${f2(-d.y)}" x2="${f2(d.x + dx * t)}" y2="${f2(-(d.y + dy * t))}" stroke="${st.c}" stroke-width="${w}" stroke-linecap="round"/>`;
+    } else if (a.type === 'man') {
+      const r = play.offense.find(p => p.id === a.target);
+      if (r) lines += `<line x1="${f2(d.x)}" y1="${f2(-d.y)}" x2="${f2(r.x)}" y2="${f2(-r.y)}" stroke="#d1d5db" stroke-width="${w}" stroke-linecap="round" opacity=".9"/>`;
+    } else {
+      // Rush / Blitz: roter Pfeil Richtung Quarterback
+      const dx = qb.x - d.x, dy = qb.y - d.y, len = Math.hypot(dx, dy) || 1;
+      const k = Math.min(len - 1.2, d.pos === 'DL' ? 3.2 : 5) / len;
+      lines += `<line x1="${f2(d.x)}" y1="${f2(-d.y)}" x2="${f2(d.x + dx * k)}" y2="${f2(-(d.y + dy * k))}" stroke="#ef4444" stroke-width="${w + 0.05}" stroke-linecap="round" marker-end="url(#arr-blitz)"/>`;
+    }
+  }
+  return bubbles + lines;
+}
+
+/** Front-Bezeichnung wie im Madden-Playbook (z. B. „4-3 Base“, „Nickel 4-2-5“) */
+export function defFrontLabel(p) {
+  const dl = p.defense.filter(d => d.pos === 'DL').length, lb = p.defense.filter(d => d.pos === 'LB').length, db = p.defense.filter(d => d.pos === 'CB' || d.pos === 'S').length;
+  return db >= 6 ? `Dime ${dl}-${lb}-${db}` : db === 5 ? `Nickel ${dl}-${lb}-${db}` : `${dl}-${lb} Base`;
+}
+
+export function maddenLegendHTML() {
+  return `<div class="madden-legend">${MADDEN_LEGEND.map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
 }
 
 function assignmentsSVG(play, { sel, showZones }) {
@@ -336,8 +391,9 @@ function renderEditor(root, id) {
             <button data-m="move" class="on">✥ Verschieben</button>
             <button data-m="draw">✎ Route zeichnen</button>
           </div>
-          <label style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--txt)"><input type="checkbox" id="zonesChk" style="width:auto"> Zonen anzeigen</label>
+          <label class="${isDef ? 'hidden' : ''}" style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--txt)"><input type="checkbox" id="zonesChk" style="width:auto"> Zonen anzeigen</label>
         </div>
+        ${isDef ? maddenLegendHTML() : ''}
         <p class="legend" id="hint"></p>
         <div class="card" style="margin-top:10px">
           <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)">${isDef ? 'Wie offen werden die Receiver? (Yards zum nächsten Verteidiger – weniger ist besser)' : 'Separation (Yards zum nächsten Verteidiger)'}</h3>
@@ -403,11 +459,16 @@ ${isDef ? DEFCARD + SELCARD + OFFCARD : OFFCARD + SELCARD + DEFCARD}        <div
         content += `<polyline points="${pts}" fill="none" stroke="#ff6b5b" stroke-width=".12" opacity=".5"/>`;
       }
       const sepNow = ed.showDef ? Object.fromEntries(Object.entries(ed.sim.separation).map(([k, v]) => [k, v[i]])) : null;
-      content += playersSVG(V, { pos: fr, sel: ed.sel, sepNow, invert: isDef });
+      content += playersSVG(V, { pos: fr, sel: ed.sel, sepNow, invert: isDef, madden: isDef });
     } else {
-      content += assignmentsSVG(V, { sel: ed.sel, showZones: ed.showZones });
-      content += blocksSVG(V.offense, { selId: ed.sel?.side === 'o' ? ed.sel.id : null }) + routesSVG(V.offense, { selId: ed.sel?.side === 'o' ? ed.sel.id : null });
-      content += playersSVG(V, { sel: ed.sel });
+      if (isDef) {
+        // Madden-Stil: Gegner-Routen blass, Zonen als farbige Blasen, Blitz als roter Pfeil
+        content += routesSVG(V.offense, { faint: true, selId: ed.sel?.side === 'o' ? ed.sel.id : null }) + maddenSVG(V, { sel: ed.sel });
+      } else {
+        content += assignmentsSVG(V, { sel: ed.sel, showZones: ed.showZones });
+        content += blocksSVG(V.offense, { selId: ed.sel?.side === 'o' ? ed.sel.id : null }) + routesSVG(V.offense, { selId: ed.sel?.side === 'o' ? ed.sel.id : null });
+      }
+      content += playersSVG(V, { sel: ed.sel, madden: isDef });
       // Griffe für Routenpunkte
       if (ed.mode === 'draw' && ed.sel?.side === 'o' && editable()) {
         const p = V.offense.find(x => x.id === ed.sel.id);

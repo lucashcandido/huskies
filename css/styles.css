@@ -228,3 +228,7 @@ summary{font-size:13px}
 .scorebox i{color:var(--muted);font-style:normal;font-size:22px}
 .team-stats tr.grp td{background:var(--panel2);font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:700;padding:6px 10px}
 .team-stats td input{width:80px}
+/* Madden-Legende */
+.madden-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:var(--muted)}
+.madden-legend span{display:inline-flex;align-items:center;gap:6px}
+.madden-legend i{width:14px;height:9px;border-radius:5px;display:inline-block}
