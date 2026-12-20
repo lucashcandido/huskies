@@ -167,9 +167,10 @@ const canonRole = (role, pers) => Object.entries(ROLE_MAP[pers] || {}).find(([, 
 export function relRoutes(offense, pers) {
   const out = {};
   for (const p of offense) {
-    if (!isEligible(p) || !p.route?.length) continue;
+    const route = p.protBackup ? p.protBackup.route : p.route, name = p.protBackup ? p.protBackup.routeName : p.routeName;   // Spieler im Pass-Schutz behalten ihre Route
+    if (!isEligible(p) || !route?.length) continue;
     const s = p.x < CX ? 1 : -1;
-    out[canonRole(p.role, pers)] = { name: p.routeName, pts: p.route.map(q => [(q.x - p.x) * s, q.y - p.y]) };
+    out[canonRole(p.role, pers)] = { name, pts: route.map(q => [(q.x - p.x) * s, q.y - p.y]) };
   }
   return out;
 }
@@ -277,12 +278,68 @@ export function applyRunScheme(offense, scheme) {
   return autoBlocks(offense, scheme.run, scheme.dir);
 }
 
+// ---------- Pass Protection (Slide) ----------
+// Gaps von innen nach außen: A (neben C), B (G–T), C (außen am T), D (außen am TE)
+export const PROTECTIONS = {
+  slide5: { label: 'Slide (5 Mann)', short: 'Slide 5', desc: 'Alle 5 O-Liner sliden zur Call-Seite. Kein Back im Schutz – die Backside-Edge ist frei, der QB hat den Hot-Read.' },
+  slide6: { label: 'Slide (6 Mann)', short: 'Slide 6', desc: 'Alle 5 O-Liner sliden zur Call-Seite, der RB nimmt die Backside-Edge (C-Gap).' },
+  half6:  { label: 'Half Slide (6 Mann)', short: 'Half Slide', desc: 'C, Playside-Guard und -Tackle sliden; Backside-Guard und -Tackle blocken Mann (Big on Big). Der RB checkt das Backside-B-Gap.' },
+  max7:   { label: 'Max Slide (7 Mann)', short: 'Max', desc: 'Alle 5 O-Liner sliden, der TE blockt die Edge (D-Gap), der RB nimmt das Backside-C-Gap.' },
+};
+const isBack = p => ['RB', 'FB'].includes(p.pos) && Math.abs(p.x - CX) < 6 && p.y < -2;
+
+/** Schutzpunkte entfernen und gesicherte Routen zurückgeben */
+export function clearProtection(offense) {
+  for (const p of offense) {
+    if (p.block?.prot) delete p.block;
+    if (p.protBackup) { p.route = p.protBackup.route || []; p.routeName = p.protBackup.routeName || ''; delete p.protBackup; }
+  }
+  return offense;
+}
+
+/** Setzt eine Slide-Protection; prot = { kind, dir } */
+export function applyProtection(offense, prot) {
+  clearProtection(offense);
+  if (!prot || !PROTECTIONS[prot.kind]) return offense;
+  const s = prot.dir === 'Lt' ? -1 : 1, dir = prot.dir;
+  const P = (x, y) => ({ x: clamp(x, 0.5, W - 0.5), y });
+  const ol = offense.filter(p => p.pos === 'OL').sort((a, b) => (a.x - b.x) * s);   // Backside → Playside
+  if (ol.length < 5) return offense;
+  const [bsT, bsG, c, psG, psT] = ol;
+  const set = (p, pts, gap, kind) => { p.block = { type: 'pass', prot: true, kind, dir, gap, pts }; };
+  const hold = p => { if (!p.protBackup) p.protBackup = { route: p.route || [], routeName: p.routeName || '' }; p.route = []; p.routeName = 'Pass Pro'; };
+  const slide = (p, gap) => set(p, [P(p.x + 1.15 * s, p.y - 1.35)], gap, 'slide');
+  const man = (p, out) => set(p, [P(p.x - out * s, p.y - 1.8)], 'M', 'man');
+  if (prot.kind === 'half6') {
+    slide(c, 'A'); slide(psG, 'B'); slide(psT, 'C');
+    man(bsG, 0); man(bsT, 0.9);
+  } else ol.forEach((p, i) => slide(p, ['B', 'A', 'A', 'B', 'C'][i]));
+  const backs = offense.filter(isBack).sort((a, b) => (a.role === 'RB' ? -1 : 0) - (b.role === 'RB' ? -1 : 0));
+  const rb = backs[0];
+  const edgeX = bsT.x - 1.3 * s;
+  if (prot.kind === 'max7') {
+    const tes = offense.filter(p => p.pos === 'TE' && isLineBlocker(p));
+    for (const te of tes) {
+      hold(te);
+      const ps = (te.x - CX) * s > 0;
+      set(te, [ps ? P(te.x + 1.1 * s, te.y - 1.3) : P(te.x - 0.8 * s, te.y - 1.6)], 'D', ps ? 'slide' : 'man');
+    }
+    const blockers = tes.length ? [rb] : backs.slice(0, 2);
+    blockers.filter(Boolean).forEach((b, i) => { hold(b); set(b, [P(i ? (bsG.x + c.x) / 2 : edgeX, -1.2)], i ? 'A' : 'C', 'back'); });
+  } else if (prot.kind === 'slide6' && rb) {
+    hold(rb); set(rb, [P(edgeX, -1.2)], 'C', 'back');
+  } else if (prot.kind === 'half6' && rb) {
+    hold(rb); set(rb, [P((bsT.x + bsG.x) / 2, -1.4)], 'B', 'back');
+  }
+  return offense;
+}
+
 /** Pull = bewegt sich in der Animation (Preset-Pulls oder als Pull markierter eigener Block) */
 export const isPull = b => !!b && (b.pull ?? ['pull', 'kick', 'trap'].includes(b.type));
 
 /** Block eines Spielers neu berechnen (z. B. nach Verschieben) */
 export function refreshBlock(p, offense) {
-  if (!p.block || p.block.type === 'custom') return;
+  if (!p.block || p.block.type === 'custom' || p.block.prot) return;
   p.block.pts = blockPoints(p.block.type, p.block.dir === 'Lt' ? -1 : 1, p, offense);
 }
 

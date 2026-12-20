@@ -1,9 +1,9 @@
 // Stats: Practice (Player of the Practice) und Game (Overall- und Einzelstatistiken)
 
-import { db, upsert, remove, uid, get } from '../store.js?v=202612201728';
-import { fullName, today, fmtDate } from '../metrics.js?v=202612201728';
-import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202612201728';
-import { scoped, currentTeamId, currentTeam } from '../team.js?v=202612201728';
+import { db, upsert, remove, uid, get } from '../store.js?v=202612201733';
+import { fullName, today, fmtDate } from '../metrics.js?v=202612201733';
+import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202612201733';
+import { scoped, currentTeamId, currentTeam } from '../team.js?v=202612201733';
 
 const view = { tab: 'game' };
 

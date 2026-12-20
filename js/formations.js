@@ -1,10 +1,10 @@
 // Eigene Formationen: werden im Personnel angelegt und stehen danach im Playbook
 // neben den Standard-Formationen zur Auswahl (Schlüssel 'cf_<id>').
 
-import { db, upsert, remove, uid, persist } from './store.js?v=202612201728';
-import { FORMATIONS, CX, isEligible, OFFENSE_PERSONNEL, formationPlayers, relRoutes, offenseInFormation, personnelOf, applyRunScheme } from './football.js?v=202612201728';
-import { buildDefense } from './defense.js?v=202612201728';
-import { scoped, currentTeamId } from './team.js?v=202612201728';
+import { db, upsert, remove, uid, persist } from './store.js?v=202612201733';
+import { FORMATIONS, CX, isEligible, OFFENSE_PERSONNEL, formationPlayers, relRoutes, offenseInFormation, personnelOf, applyRunScheme, applyProtection } from './football.js?v=202612201733';
+import { buildDefense } from './defense.js?v=202612201733';
+import { scoped, currentTeamId } from './team.js?v=202612201733';
 
 export const keyOf = f => 'cf_' + f.id;
 
@@ -48,6 +48,7 @@ export function saveFormation(f) {
     const rel = relRoutes(p.offense, personnelOf(key));
     p.offense = offenseInFormation(key, rel).players;
     if (p.playType === 'run' && p.runScheme) applyRunScheme(p.offense, p.runScheme);
+    if (p.playType !== 'run' && p.protection) applyProtection(p.offense, p.protection);
     if (!p.defenseLocked) p.defense = buildDefense(p.offense, p.concept, 'auto').players;
     n++;
   }

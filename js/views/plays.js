@@ -1,11 +1,11 @@
-import { db, upsert, remove, uid, get } from '../store.js?v=202612201728';
-import { fullName, athleteSpeedYps } from '../metrics.js?v=202612201728';
-import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202612201728';
-import { W, CX, HASH_L, HASH_R, FORMATIONS, formationPlayers, ROUTES, routePoints, isEligible, clamp, OFFENSE_PERSONNEL, DEFENSE_PERSONNEL, OFFENSE_CONCEPTS, applyConcept, RUN_PATHS, runPoints, BLOCK_TYPES, autoBlocks, applyRunScheme, isPull, refreshBlock, blockPoints, isLineBlocker, PERS_KEYS, persLabel, personnelOf, familyOf, relRoutes, offenseIn, offenseInFormation } from '../football.js?v=202612201728';
-import { CONCEPTS, ZONES, buildDefense, assignmentLabel } from '../defense.js?v=202612201728';
-import { simulate, sepClass, sepColor, defaultSpeed, DT } from '../sim.js?v=202612201728';
-import { scoped, currentTeamId } from '../team.js?v=202612201728';
-import { depthOrder } from './rosters.js?v=202612201728';
+import { db, upsert, remove, uid, get } from '../store.js?v=202612201733';
+import { fullName, athleteSpeedYps } from '../metrics.js?v=202612201733';
+import { esc, modal, toast, confirmDialog, options } from '../ui.js?v=202612201733';
+import { W, CX, HASH_L, HASH_R, FORMATIONS, formationPlayers, ROUTES, routePoints, isEligible, clamp, OFFENSE_PERSONNEL, DEFENSE_PERSONNEL, OFFENSE_CONCEPTS, applyConcept, RUN_PATHS, runPoints, BLOCK_TYPES, autoBlocks, applyRunScheme, isPull, refreshBlock, blockPoints, isLineBlocker, PERS_KEYS, persLabel, personnelOf, familyOf, relRoutes, offenseIn, offenseInFormation, PROTECTIONS, applyProtection, clearProtection } from '../football.js?v=202612201733';
+import { CONCEPTS, ZONES, buildDefense, assignmentLabel } from '../defense.js?v=202612201733';
+import { simulate, sepClass, sepColor, defaultSpeed, DT } from '../sim.js?v=202612201733';
+import { scoped, currentTeamId } from '../team.js?v=202612201733';
+import { depthOrder } from './rosters.js?v=202612201733';
 
 // Madden-Button-Farben: X blau, Y gelb, Z (B) rot, H (A) grün, RB weiß
 const ROLE_COLOR = { X: '#3b82f6', Z: '#ef4444', H: '#22c55e', Y: '#facc15', U: '#f472b6', F: '#fb923c', RB: '#f1f5f9', FB: '#cbd5e1' };
@@ -29,6 +29,7 @@ export function viewOf(play, pers, withDefense = true) {
   let v = play;
   if (pers && pers !== personnelOf(play.formation)) {
     const g = offenseIn(pers, familyOf(play.formation), relRoutes(play.offense, personnelOf(play.formation)));
+    if (play.playType !== 'run' && play.protection) applyProtection(g.players, play.protection);
     v = { ...play, formation: g.formation, offense: g.players, defense: buildDefense(g.players, play.concept, defPreset(play)).players };
   }
   return withDefense ? v : { ...v, defense: [] };
@@ -209,7 +210,8 @@ export function blocksSVG(offense, { faint, selId } = {}) {
     const line = pts.map(q => `${f2(q.x)},${f2(-q.y)}`).join(' ');
     const bar = (c, ww) => `<line x1="${f2(z.x + nx)}" y1="${f2(-(z.y + ny))}" x2="${f2(z.x - nx)}" y2="${f2(-(z.y - ny))}" stroke="${c}" stroke-width="${f2(ww)}" stroke-linecap="round"/>`;
     out += `<g opacity="${faint ? 0.35 : 1}">${faint ? '' : `<polyline points="${line}" fill="none" stroke="${LINE_BG}" stroke-width="${f2(w + 0.24)}" stroke-linejoin="round" stroke-linecap="round"/>${bar(LINE_BG, w + 0.3)}`}
-      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="${f2(w)}" stroke-linejoin="round" stroke-linecap="round"${dash}/>${bar(col, w + 0.08)}</g>`;
+      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="${f2(w)}" stroke-linejoin="round" stroke-linecap="round"${dash}/>${bar(col, w + 0.08)}
+      ${b.gap && !faint ? `<text x="${f2(z.x + dx * 0.9)}" y="${f2(-(z.y + dy * 0.9))}" dy=".25" font-size=".72" text-anchor="middle" font-weight="900" fill="${col}" stroke="${LINE_BG}" stroke-width=".22" paint-order="stroke">${esc(b.gap)}</text>` : ''}</g>`;
   }
   return out;
 }
@@ -293,7 +295,7 @@ export function defFrontLabel(p) {
 export function offenseLegendHTML(play) {
   const items = play.playType === 'run'
     ? [[RUN_COL, 'Ballträger'], [BLOCK_COL, 'Block'], [PULL_COL, 'Pull']]
-    : [['X', 'X'], ['Z', 'Z'], ['H', 'H'], ['Y', 'Y'], ['RB', 'RB']].map(([r, l]) => [ROLE_COLOR[r], l]);
+    : [['X', 'X'], ['Z', 'Z'], ['H', 'H'], ['Y', 'Y'], ['RB', 'RB']].map(([r, l]) => [ROLE_COLOR[r], l]).concat(play.protection ? [[BLOCK_COL, `Protection: ${PROTECTIONS[play.protection.kind]?.label || ''} ${play.protection.dir}`]] : []);
   return `<div class="madden-legend">${items.map(([c, l]) => `<span><i style="background:${c}"></i>${esc(l)}</span>`).join('')}</div>`;
 }
 
@@ -369,7 +371,8 @@ function renderEditor(root, id) {
                <div class="small muted" style="margin-top:6px">Routen lassen sich zusätzlich von Hand ändern.</div>`
             : `<div class="field" style="margin-top:8px"><label>Personnel</label><select id="opSel"></select></div>
                <div class="small muted" id="opHint" style="margin-top:6px"></div>`}
-        </div>`;
+        </div>
+        ${isDef ? '' : `<div class="card" id="protCard"></div>`}`;
   const SELCARD = `<div class="card" id="selCard"></div>`;
   const DEFCARD = `
         <div class="card">
@@ -757,7 +760,10 @@ ${isDef ? DEFCARD + SELCARD + OFFCARD : OFFCARD + SELCARD + DEFCARD}        <div
     const d = ed.drag; ed.drag = null;
     if (!d.moved) return;
     if (d.kind === 'player' && d.side === 'd') play.defenseLocked = true;
-    if (d.kind === 'player' && d.side === 'o') play.offense.forEach(p => refreshBlock(p, play.offense));
+    if (d.kind === 'player' && d.side === 'o') {
+      play.offense.forEach(p => refreshBlock(p, play.offense));
+      if (typeOf(play) === 'pass' && play.protection) applyProtection(play.offense, play.protection);
+    }
     if (d.kind === 'pt') markCustom(play.offense.find(x => x.id === ed.sel.id));
     commit({ realign: d.kind === 'player' && d.side === 'o' });
   };
@@ -803,6 +809,7 @@ ${isDef ? DEFCARD + SELCARD + OFFCARD : OFFCARD + SELCARD + DEFCARD}        <div
       const rel = relRoutes(play.offense, personnelOf(play.formation));
       play.formation = e.target.value; play.offense = offenseInFormation(play.formation, rel).players;
       if (typeOf(play) === 'run' && play.runScheme) applyRunScheme(play.offense, play.runScheme);
+      if (typeOf(play) === 'pass' && play.protection) applyProtection(play.offense, play.protection);
       if (isDef && play.opponentConcept) applyConcept(play.offense, play.opponentConcept);
       const before = ed.pers;
       ed.sel = null; play.defenseLocked = false; ed.pers = basePers(); commit({ realign: true });
@@ -810,9 +817,32 @@ ${isDef ? DEFCARD + SELCARD + OFFCARD : OFFCARD + SELCARD + DEFCARD}        <div
     };
     apply();
   };
+  // Pass Protection: Slide nach rechts/links in mehreren Varianten
+  function renderProt() {
+    const card = $('#protCard');
+    if (!card) return;
+    if (typeOf(play) !== 'pass') { card.classList.add('hidden'); return; }
+    card.classList.remove('hidden');
+    const cur = play.protection;
+    card.innerHTML = `<h3>Protection</h3>
+      ${['Rt', 'Lt'].map(dir => `<div class="small muted" style="margin:6px 0 4px">Slide ${dir === 'Rt' ? 'rechts' : 'links'}</div>
+        <div class="btn-grid">${Object.entries(PROTECTIONS).map(([k, v]) => `<button class="sm ${cur?.kind === k && cur.dir === dir ? 'on' : ''}" data-prot="${k}" data-dir="${dir}">${esc(v.short)} ${dir}</button>`).join('')}</div>`).join('')}
+      <button class="sm ${cur ? '' : 'on'}" data-prot="" style="margin-top:8px">Keine Protection</button>
+      <div class="small muted" style="margin-top:8px">${cur ? `<b style="color:var(--txt)">${esc(PROTECTIONS[cur.kind].label)} ${cur.dir === 'Rt' ? 'rechts' : 'links'}:</b> ${esc(PROTECTIONS[cur.kind].desc)} Buchstaben am Block = Gap (A/B/C/D), M = Mann.` : 'Wähle eine Slide-Protection – die O-Line wird automatisch eingezeichnet.'}</div>`;
+    card.querySelectorAll('[data-prot]').forEach(b => b.onclick = () => {
+      if (!editable()) { toast('Protection im Basis-Personnel ändern'); return; }
+      if (b.dataset.prot) { play.protection = { kind: b.dataset.prot, dir: b.dataset.dir }; applyProtection(play.offense, play.protection); }
+      else { clearProtection(play.offense); delete play.protection; }
+      if (ed.sel?.side === 'o') ed.sel = null;
+      renderProt(); if ($('#legendBox')) $('#legendBox').innerHTML = offenseLegendHTML(play); commit();
+    });
+  }
+  renderProt();
   root.querySelectorAll('#typeSeg button').forEach(b => b.onclick = () => {
     play.playType = b.dataset.t;
     root.querySelectorAll('#typeSeg button').forEach(x => x.classList.toggle('on', x === b));
+    if (play.playType === 'run' && play.protection) { clearProtection(play.offense); delete play.protection; }
+    renderProt();
     if (play.playType === 'run') { setRunDefense(play); $('#conceptSel').value = 'cover3'; if (ed.sel?.side === 'd') ed.sel = null; }
     if ($('#legendBox')) $('#legendBox').innerHTML = offenseLegendHTML(play);
     commit(); toast(b.dataset.t === 'run' ? 'Als Run-Spielzug markiert' : 'Als Pass-Spielzug markiert');
